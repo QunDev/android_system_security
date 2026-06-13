@@ -116,12 +116,28 @@ impl KeystoreSecurityLevel {
         creation_result: KeyCreationResult,
         user_id: u32,
         flags: Option<i32>,
+        caller_uid: u32,
     ) -> Result<KeyMetadata> {
         let KeyCreationResult {
             keyBlob: key_blob,
             keyCharacteristics: key_characteristics,
             certificateChain: mut certificate_chain,
         } = creation_result;
+
+        // tissot: rewrite the attestation extension (security level + RootOfTrust
+        // deviceLocked/verifiedBootState) in the leaf cert for third-party apps, so local
+        // field-only attestation readers see a TEE-backed, locked, Verified device. No-op +
+        // safe fallback on any parse failure; never panics.
+        if crate::attest_spoof::spoof_enabled()
+            && crate::attest_spoof::spoof_applies_to_uid(caller_uid)
+        {
+            if let Some(first) = certificate_chain.first_mut() {
+                let mut der = first.encodedCertificate.clone();
+                if crate::attest_spoof::rewrite_attestation(&mut der) {
+                    first.encodedCertificate = der;
+                }
+            }
+        }
 
         let mut cert_info: CertificateInfo = CertificateInfo::new(
             match certificate_chain.len() {
@@ -632,7 +648,8 @@ impl KeystoreSecurityLevel {
         .context("In generate_key.")?;
 
         let user_id = uid_to_android_user(caller_uid);
-        self.store_new_key(key, creation_result, user_id, Some(flags)).context("In generate_key.")
+        self.store_new_key(key, creation_result, user_id, Some(flags), caller_uid)
+            .context("In generate_key.")
     }
 
     fn import_key(
@@ -691,7 +708,8 @@ impl KeystoreSecurityLevel {
         .context("In import_key: Trying to call importKey")?;
 
         let user_id = uid_to_android_user(caller_uid);
-        self.store_new_key(key, creation_result, user_id, Some(flags)).context("In import_key.")
+        self.store_new_key(key, creation_result, user_id, Some(flags), caller_uid)
+            .context("In import_key.")
     }
 
     fn import_wrapped_key(
@@ -822,7 +840,7 @@ impl KeystoreSecurityLevel {
             )
             .context("In import_wrapped_key.")?;
 
-        self.store_new_key(key, creation_result, user_id, None)
+        self.store_new_key(key, creation_result, user_id, None, caller_uid)
             .context("In import_wrapped_key: Trying to store the new key.")
     }
 
