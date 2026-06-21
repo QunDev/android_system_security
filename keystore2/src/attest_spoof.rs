@@ -32,10 +32,14 @@ const VERIFIED_BOOT_STATE_VERIFIED: u8 = 0x00;
 /// SecurityLevel::TrustedEnvironment (Software=0, TrustedEnvironment=1, StrongBox=2).
 const SECURITY_LEVEL_TEE: u8 = 0x01;
 
-/// Kill-switch. Default true (baked-in ON); disable with
-/// `setprop persist.security.attest_spoof false`.
+/// Opt-in switch. Default **false** (OFF): TrickyStore now provides full
+/// hardware-rooted key attestation (valid keybox), which supersedes this
+/// software-rooted field-rewriter AND would have its keybox signature CORRUPTED
+/// if this patch also rewrote the same attestation. Keep the code as a keybox-free
+/// fallback for simple field-reading detectors, but leave it OFF so it never
+/// conflicts with TrickyStore. Enable with `setprop persist.security.attest_spoof true`.
 pub fn spoof_enabled() -> bool {
-    rustutils::system_properties::read_bool("persist.security.attest_spoof", true).unwrap_or(true)
+    rustutils::system_properties::read_bool("persist.security.attest_spoof", false).unwrap_or(false)
 }
 
 /// Only rewrite for third-party app UIDs (>= AID_APP_START). Never touch system/privileged
